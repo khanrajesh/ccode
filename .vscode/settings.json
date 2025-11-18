@@ -1,0 +1,7 @@
+{
+    "python.analysis.extraPaths": [
+        "./src_python",
+        "./build"
+    ],
+    "python.analysis.typeCheckingMode": "basic"
+}
