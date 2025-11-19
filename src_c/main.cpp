@@ -4,15 +4,21 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <cmath>
 
 // Pull in Math utilities and LinearRegression implementation
-#include "../shared_c/model/supervied/linear_regressor/LinearRegressor.cpp"
+#include "../shared_c/model/supervied/linear_regressor/LinearRegression.cpp"
 
 namespace fs = std::filesystem;
 
 struct Dataset {
     std::vector<std::vector<double>> X;
     std::vector<double> y;
+};
+
+struct ScaleParams {
+    std::vector<double> mean;
+    std::vector<double> std;
 };
 
 Dataset load_dataset(const fs::path& csv_path) {
@@ -46,22 +52,55 @@ Dataset load_dataset(const fs::path& csv_path) {
     return ds;
 }
 
-double mse(const std::vector<double>& y_true, const std::vector<double>& y_pred) {
-    if (y_true.size() != y_pred.size()) {
-        throw std::invalid_argument("MSE: size mismatch");
+ScaleParams compute_scaling(const Dataset& ds) {
+    if (ds.X.empty()) return {};
+    const size_t m = ds.X.size();
+    const size_t n = ds.X[0].size();
+    ScaleParams params;
+    params.mean.assign(n, 0.0);
+    params.std.assign(n, 0.0);
+
+    for (const auto& row : ds.X) {
+        for (size_t j = 0; j < n; ++j) {
+            params.mean[j] += row[j];
+        }
     }
-    double acc = 0.0;
-    for (size_t i = 0; i < y_true.size(); ++i) {
-        double d = y_true[i] - y_pred[i];
-        acc += d * d;
+    for (double& v : params.mean) v /= static_cast<double>(m);
+
+    for (const auto& row : ds.X) {
+        for (size_t j = 0; j < n; ++j) {
+            double diff = row[j] - params.mean[j];
+            params.std[j] += diff * diff;
+        }
     }
-    return acc / static_cast<double>(y_true.size());
+    for (double& s : params.std) {
+        s = std::sqrt(s / static_cast<double>(m));
+        if (s == 0.0) s = 1.0; // avoid divide by zero on constant columns
+    }
+    return params;
+}
+
+void apply_scaling(std::vector<std::vector<double>>& X, const ScaleParams& params) {
+    if (X.empty() || params.mean.empty()) return;
+    for (auto& row : X) {
+        for (size_t j = 0; j < row.size(); ++j) {
+            row[j] = (row[j] - params.mean[j]) / params.std[j];
+        }
+    }
+}
+
+std::vector<double> transform_sample(const std::vector<double>& sample, const ScaleParams& params) {
+    std::vector<double> out = sample;
+    for (size_t j = 0; j < out.size() && j < params.mean.size(); ++j) {
+        out[j] = (out[j] - params.mean[j]) / params.std[j];
+    }
+    return out;
 }
 
 int main() {
     try {
         fs::path root = fs::path(__FILE__).parent_path().parent_path();
-        fs::path data_path = root / "data" / "common_linear_regression.csv";
+        fs::path data_path = root / "data" / "Student_Performance.csv";
 
         std::cout << "Using dataset: " << data_path.string() << "\n\n";
         Dataset ds = load_dataset(data_path);
@@ -86,12 +125,15 @@ int main() {
             std::cout << "\n";
         }
 
-        LinearRegression model(true);
-        model.fit(ds.X, ds.y);
+        // Standardize features for more stable gradient descent
+        ScaleParams scale = compute_scaling(ds);
+        apply_scaling(ds.X, scale);
+
+        LinearRegression model = LinearRegression(0.01);
+        model.fit(ds.X, ds.y,2000);
 
         auto preds = model.predict(ds.X);
-        double r2 = model.score(ds.y, preds);
-        double mse_val = mse(ds.y, preds);
+        double mse_val = model.score(ds.y, preds);
         auto coeffs = model.coefficients();
 
         std::cout << "Coefficients (intercept first):\n";
@@ -100,17 +142,18 @@ int main() {
         }
         std::cout << "\n";
 
-        std::cout << "Predictions on training set:\n";
-        for (size_t i = 0; i < preds.size(); ++i) {
-            std::cout << "  y_hat = " << preds[i] << " (true " << ds.y[i] << ")\n";
-        }
+        // std::cout << "Predictions on training set:\n";
+        // for (size_t i = 0; i < preds.size(); ++i) {
+        //     std::cout << "  y_hat = " << preds[i] << " (true " << ds.y[i] << ")\n";
+        // }
         std::cout << "\nMetrics:\n";
         std::cout << "  MSE = " << mse_val << "\n";
-        std::cout << "  R^2 = " << r2 << "\n";
 
-        std::vector<double> new_sample = {11.0, 9.0};
-        auto new_pred = model.predict(std::vector<std::vector<double>>{new_sample});
-        std::cout << "\nPrediction for [11, 9]: " << new_pred[0] << "\n";
+        //419,10,2116
+        std::vector<double> new_sample = {8,79,0,6,2};
+        auto scaled_sample = transform_sample(new_sample, scale);
+        auto new_pred = model.predict(std::vector<std::vector<double>>{scaled_sample});
+        std::cout << "\nExpected: 73.0, Prediction for {8,79,0,6,2}: " << new_pred[0] << " \n";
     } catch (const std::exception& ex) {
         std::cerr << "Error: " << ex.what() << "\n";
         return 1;

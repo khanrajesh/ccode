@@ -3,5 +3,10 @@
         "./src_python",
         "./build"
     ],
-    "python.analysis.typeCheckingMode": "basic"
+    "python.analysis.typeCheckingMode": "basic",
+    "files.associations": {
+        "vector": "cpp",
+        "chrono": "cpp",
+        "xlocale": "cpp"
+    }
 }

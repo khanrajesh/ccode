@@ -53,7 +53,7 @@ def r2_score(y_true: List[float], y_pred: List[float]) -> float:
 
 def run_linear_regression():
     X, y = load_dataset()
-    model = shared_c_ext.LinearRegression(fit_intercept=True)
+    model = shared_c_ext.LinearRegression()
     model.fit(X, y)
     preds = model.predict(X)
     coeffs = model.coefficients()
